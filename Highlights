@@ -1,0 +1,173 @@
+-- Advanced Player Highlighter with Distance-Based and Team Features
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local LocalPlayer = Players.LocalPlayer
+
+local Highlighter = {}
+Highlighter.ActiveHighlights = {}
+
+-- Settings
+Highlighter.Settings = {
+	Enabled = true,
+	MaxDistance = 500, -- Studs
+	DefaultColor = Color3.fromRGB(0, 255, 255), -- Cyan
+	EnemyColor = Color3.fromRGB(255, 0, 0), -- Red
+	AllyColor = Color3.fromRGB(0, 255, 0), -- Green
+	ShowDistance = true,
+	ShowName = true,
+}
+
+-- Create Billboard GUI for name/distance
+function Highlighter:CreateBillboard(character, player)
+	local head = character:WaitForChild("Head")
+	
+	local billboard = Instance.new("BillboardGui")
+	billboard.Name = "PlayerInfo"
+	billboard.AlwaysOnTop = true
+	billboard.Size = UDim2.new(0, 100, 0, 50)
+	billboard.StudsOffset = Vector3.new(0, 3, 0)
+	billboard.Parent = head
+	
+	local nameLabel = Instance.new("TextLabel")
+	nameLabel.Name = "NameLabel"
+	nameLabel.Size = UDim2.new(1, 0, 0.5, 0)
+	nameLabel.BackgroundTransparency = 1
+	nameLabel.Text = player.Name
+	nameLabel.TextColor3 = Color3.new(1, 1, 1)
+	nameLabel.TextStrokeTransparency = 0
+	nameLabel.Font = Enum.Font.GothamBold
+	nameLabel.TextSize = 14
+	nameLabel.Parent = billboard
+	
+	local distLabel = Instance.new("TextLabel")
+	distLabel.Name = "DistLabel"
+	distLabel.Size = UDim2.new(1, 0, 0.5, 0)
+	distLabel.Position = UDim2.new(0, 0, 0.5, 0)
+	distLabel.BackgroundTransparency = 1
+	distLabel.TextColor3 = Color3.new(1, 1, 0)
+	distLabel.TextStrokeTransparency = 0
+	distLabel.Font = Enum.Font.Gotham
+	distLabel.TextSize = 12
+	distLabel.Parent = billboard
+	
+	return billboard
+end
+
+-- Update distance display
+function Highlighter:UpdateBillboard(billboard, distance)
+	local distLabel = billboard:FindFirstChild("DistLabel")
+	if distLabel and self.Settings.ShowDistance then
+		distLabel.Text = string.format("%.1f studs", distance)
+	end
+end
+
+-- Get color based on team relationship
+function Highlighter:GetHighlightColor(player)
+	if not LocalPlayer then return self.Settings.DefaultColor end
+	
+	if player.Team and LocalPlayer.Team then
+		if player.Team == LocalPlayer.Team then
+			return self.Settings.AllyColor
+		else
+			return self.Settings.EnemyColor
+		end
+	end
+	
+	return self.Settings.DefaultColor
+end
+
+-- Main highlight function
+function Highlighter:HighlightPlayer(player)
+	if player == LocalPlayer then return end
+	
+	local function onCharacterAdded(character)
+		-- Clean up old
+		self:RemoveHighlight(player)
+		
+		-- Create highlight
+		local highlight = Instance.new("Highlight")
+		highlight.Name = "ESP_Highlight"
+		highlight.FillTransparency = 0.6
+		highlight.OutlineTransparency = 0.2
+		highlight.Parent = character
+		
+		-- Create billboard
+		local billboard = self:CreateBillboard(character, player)
+		
+		-- Store reference
+		self.ActiveHighlights[player] = {
+			Highlight = highlight,
+			Billboard = billboard,
+			Character = character,
+		}
+		
+		-- Update color based on team
+		highlight.FillColor = self:GetHighlightColor(player)
+		highlight.OutlineColor = highlight.FillColor
+	end
+	
+	if player.Character then
+		onCharacterAdded(player.Character)
+	end
+	
+	player.CharacterAdded:Connect(onCharacterAdded)
+end
+
+-- Remove highlight
+function Highlighter:RemoveHighlight(player)
+	if self.ActiveHighlights[player] then
+		local data = self.ActiveHighlights[player]
+		if data.Highlight then data.Highlight:Destroy() end
+		if data.Billboard then data.Billboard:Destroy() end
+		self.ActiveHighlights[player] = nil
+	end
+end
+
+-- Update loop for distances
+RunService.RenderStepped:Connect(function()
+	if not LocalPlayer or not LocalPlayer.Character then return end
+	local localHRP = LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+	if not localHRP then return end
+	
+	for player, data in pairs(Highlighter.ActiveHighlights) do
+		if data.Character and data.Character:FindFirstChild("HumanoidRootPart") then
+			local hrp = data.Character.HumanoidRootPart
+			local distance = (hrp.Position - localHRP.Position).Magnitude
+			
+			-- Update distance display
+			if data.Billboard then
+				Highlighter:UpdateBillboard(data.Billboard, distance)
+			end
+			
+			-- Hide if too far
+			if data.Highlight then
+				data.Highlight.Enabled = distance <= Highlighter.Settings.MaxDistance
+			end
+			if data.Billboard then
+				data.Billboard.Enabled = distance <= Highlighter.Settings.MaxDistance
+			end
+		else
+			-- Character removed, clean up
+			Highlighter:RemoveHighlight(player)
+		end
+	end
+end)
+
+-- Initialize
+function Highlighter:Init()
+	for _, player in ipairs(Players:GetPlayers()) do
+		self:HighlightPlayer(player)
+	end
+	
+	Players.PlayerAdded:Connect(function(player)
+		self:HighlightPlayer(player)
+	end)
+	
+	Players.PlayerRemoving:Connect(function(player)
+		self:RemoveHighlight(player)
+	end)
+	
+	print("Advanced Highlighter loaded!")
+end
+
+Highlighter:Init()
